@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-service
+  namespace: platform
+  labels:
+    app: inventory-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: inventory-service
+  template:
+    metadata:
+      labels:
+        app: inventory-service
+    spec:
+      containers:
+        - name: inventory-service
+          image: inventory-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4005
+          envFrom:
+            - configMapRef:
+                name: service-env
+          env:
+            - name: SERVICE_NAME
+              value: "inventory-service"
+            - name: PORT
+              value: "4005"
+          # Liveness: is the process itself alive? No dependency checks,
+          # so a DB/Redis/MQ blip never triggers a pointless pod restart.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 4005
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Readiness: is it safe to route traffic here? Checks DB + Redis
+          # + RabbitMQ; pod is pulled out of the Service endpoints on failure
+          # but is NOT restarted.
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 4005
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-service
+  namespace: platform
+spec:
+  selector:
+    app: inventory-service
+  ports:
+    - port: 4005
+      targetPort: 4005
+      protocol: TCP

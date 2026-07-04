@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: __SERVICE_NAME__
+  namespace: platform
+  labels:
+    app: __SERVICE_NAME__
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: __SERVICE_NAME__
+  template:
+    metadata:
+      labels:
+        app: __SERVICE_NAME__
+    spec:
+      containers:
+        - name: __SERVICE_NAME__
+          image: __SERVICE_NAME__:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: __PORT__
+          envFrom:
+            - configMapRef:
+                name: service-env
+          env:
+            - name: SERVICE_NAME
+              value: "__SERVICE_NAME__"
+            - name: PORT
+              value: "__PORT__"
+          # Liveness: is the process itself alive? No dependency checks,
+          # so a DB/Redis/MQ blip never triggers a pointless pod restart.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: __PORT__
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Readiness: is it safe to route traffic here? Checks DB + Redis
+          # + RabbitMQ; pod is pulled out of the Service endpoints on failure
+          # but is NOT restarted.
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: __PORT__
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: __SERVICE_NAME__
+  namespace: platform
+spec:
+  selector:
+    app: __SERVICE_NAME__
+  ports:
+    - port: __PORT__
+      targetPort: __PORT__
+      protocol: TCP
